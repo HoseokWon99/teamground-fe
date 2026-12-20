@@ -90,3 +90,12 @@ export interface Feedback {
   body: string;
   version: number;
 }
+
+export type SlotTime = Pick<Slot, "startsAt" | "endsAt">;
+export interface SchedulingDetail extends SchedulingRequest {
+  selectedSlots: SlotTime[];
+  confirmedOccurrences: Pick<
+    Occurrence,
+    "id" | "sequence" | "startsAt" | "endsAt" | "status"
+  >[];
+}

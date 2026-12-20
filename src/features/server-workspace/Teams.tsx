@@ -83,7 +83,7 @@ function TeamContent({
           <Link to={`/teams/${team.id}/scheduling`}>새 일정 조율</Link>
         </Button>
       </nav>
-      <p>{owner ? "관리자" : "멤버"} · 시간대 Asia/Seoul</p>
+      <p>{owner ? "관리자" : "멤버"} · 한국 시간(Asia/Seoul)</p>
       <ErrorNotice message={action.error} />
       <Button
         variant="outline"
@@ -178,6 +178,8 @@ function TeamContent({
               </Link>
             ))}
           </section>
+          <p>팀 캘린더에는 확정한 회차와 취소 상태가 표시됩니다. 개인의 바쁜 시간은 개인 캘린더에서 관리하세요.</p>
+          <Link to={`/calendar?teamId=${team.id}`}>개인 캘린더로 이동</Link>
           <LoadState resource={occurrences} />
           {
             <CalendarView
@@ -189,7 +191,7 @@ function TeamContent({
               pending={!occurrences.data}
               entries={(occurrences.data ?? []).map((o) => ({
                 ...o,
-                detail: `${o.sequence}회 · ${o.status === "CANCELLED" ? "취소" : "예정"}`,
+                detail: `${o.sequence}회 · ${o.status === "CANCELLED" ? "취소" : "확정"}`,
               }))}
               onSelect={(id) => navigate(`/teams/${team.id}/occurrences/${id}`)}
             />
