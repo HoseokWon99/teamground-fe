@@ -1,3 +1,4 @@
+import { displayLocal } from "./scheduleDisplay";
 import { validateVideoFile } from "@/lib/video-file";
 import { Play } from "lucide-react";
 import { useRef, useState } from "react";
@@ -52,10 +53,10 @@ export function OccurrencePage() {
             occurrence={occurrence.data}
           />
           <p>
-            {occurrence.data.sequence}회 ·{" "}
+            한국 시간(Asia/Seoul) · {occurrence.data.sequence}회 ·{" "}
             {displayTime(occurrence.data.startsAt)} ~{" "}
             {displayTime(occurrence.data.endsAt)} ·{" "}
-            {occurrence.data.status === "CANCELLED" ? "취소됨" : "예정"}
+            {occurrence.data.status === "CANCELLED" ? "취소됨" : "확정"}
           </p>
           {team.data?.role === "OWNER" &&
             occurrence.data.status !== "CANCELLED" && (
@@ -82,7 +83,9 @@ export function OccurrencePage() {
       <section className="card stack" style={{ padding: 20 }}>
         <h2>연습 영상</h2>
         <LoadState resource={videos} />
-        {videos.data?.length === 0 && <p>이 회차에 등록된 영상이 없습니다.</p>}
+        {videos.data?.length === 0 && <p>이 회차에 등록된 영상이 없습니다.
+          {occurrence.data?.status === "SCHEDULED" && " 영상을 등록한 뒤 해당 영상을 열면 피드백을 남길 수 있습니다."}
+        </p>}
         <div className="video-card-grid">
           {videos.data?.map((v) => (
             <Link
@@ -144,7 +147,7 @@ function OccurrenceContext({
             <p>
               {
                 {
-                  AVAILABLE: "참석 가능",
+                  AVAILABLE: "일정상 참석 가능",
                   UNAVAILABLE: "참석 불가",
                   UNKNOWN: "확인 필요",
                 }[m.availability]
@@ -254,6 +257,7 @@ function MoveForm({
             onChange={(e) => setEnd(e.target.value)}
           />
         </Field>
+        <p className="muted">{displayLocal(start)} ~ {displayLocal(end)} · 한국 시간</p>
         <label>
           <input
             type="checkbox"

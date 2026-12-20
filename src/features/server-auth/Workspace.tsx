@@ -110,7 +110,7 @@ export function ServerLayout() {
       )}
       <p className="sidebar-section">PERSONAL</p>
       <NavLink
-        to="/calendar"
+        to={team ? `/calendar?teamId=${team.id}` : "/calendar"}
         className="nav-item"
         onClick={() => setOpen(false)}
       >
@@ -204,7 +204,7 @@ export function ServerLayout() {
         <main id="main-content" tabIndex={-1} className="main-content stack">
           <ErrorNotice message={error} />
           {teams.error && <LoadState resource={teams} />}
-          <Outlet />
+          <Outlet context={teams.data} />
         </main>
         <LegalFooter />
       </div>

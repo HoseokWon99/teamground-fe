@@ -130,12 +130,7 @@ export function dateRange(from: string, to: string) {
     to: end.toISOString(),
   }).toString();
 }
-export const displayTime = (value: string) =>
-  new Date(value).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" });
-export function localTime(value: string) {
-  const d = new Date(new Date(value).getTime() + 9 * 3600000);
-  return d.toISOString().slice(0, 16);
-}
+export { localTime, displayTime } from "./scheduleDisplay";
 export function toInstant(value: string) {
   return new Date(`${value}:00+09:00`).toISOString();
 }

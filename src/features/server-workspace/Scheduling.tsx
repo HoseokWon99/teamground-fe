@@ -11,12 +11,18 @@ import {
   useAction,
   useResource,
   dateToday,
-  displayTime,
   useUnsaved,
 } from "./shared";
-import type { Candidate, Conditions, Member, SchedulingRequest } from "./types";
+import { displayDate, displaySlot, selectionSummary } from "./scheduleDisplay";
+import type {
+  SchedulingDetail,
+  Candidate,
+  Conditions,
+  Member,
+  SchedulingRequest,
+} from "./types";
 const statusLabels = {
-  AVAILABLE: "참석 가능",
+  AVAILABLE: "일정상 참석 가능",
   UNAVAILABLE: "참석 불가",
   UNKNOWN: "확인 필요",
 };
@@ -39,9 +45,17 @@ function CreatePage({ teamId }: { teamId: string }) {
     <>
       <PageHeader
         title="새 일정 조율"
-        description="매주 반복할 요일과 시간을 지정합니다. 시간대 Asia/Seoul"
+        description="매주 반복할 요일과 시간을 지정합니다. 한국 시간(Asia/Seoul)"
       />
       <Link to={`/teams/${teamId}`}>팀으로 돌아가기</Link>
+      <aside className="card stack" style={{ padding: 20 }}>
+        <h2>조율 전에 개인 일정을 확인해 주세요</h2>
+        <p>
+          바쁜 일정이 없어도 각 멤버가 조율 기간에 ‘이 기간 일정 입력 완료’를
+          눌러야 합니다. 확인하지 않은 날은 참석 가능 여부를 판단할 수 없습니다.
+        </p>
+        <Link to={`/calendar?teamId=${teamId}`}>개인 일정 확인하기</Link>
+      </aside>
       <LoadState resource={members} />
       {members.data && (
         <ConditionsForm
@@ -67,21 +81,30 @@ function RequestPage({
   requestId: string;
 }) {
   const base = `${teamPath(teamId)}/scheduling-requests/${requestId}`;
-  const request = useResource<SchedulingRequest>(base);
+  const request = useResource<SchedulingDetail>(base);
   const team = useResource<Teamspace>(teamPath(teamId));
   const members = useResource<Member[]>(`${teamPath(teamId)}/members`);
   const action = useAction();
   const { profile } = useSession();
   const [candidates, setCandidates] = useState<Candidate[] | null>(null);
   const [editing, setEditing] = useState(false);
+  const [selectionChanged, setSelectionChanged] = useState(false);
   const r = request.data;
+  const summary =
+    r?.status === "SELECTED" &&
+    r.selectedSlots?.length &&
+    !request.loading &&
+    !request.error &&
+    !action.busy
+      ? selectionSummary(r.selectedSlots)
+      : "";
   const owner = team.data?.role === "OWNER";
   const canEdit = owner || r?.createdBy === profile?.id;
   return (
     <>
       <PageHeader
         title={r?.conditions.title ?? "일정 조율"}
-        description="서버가 계산한 참석 가능 정보이며 실제 참석 응답은 아닙니다."
+        description="한국 시간(Asia/Seoul) · 일정상 참석 가능 여부는 개인 일정으로 계산하며 실제 참석 응답과 다를 수 있습니다."
       />
       <Link to={`/teams/${teamId}`}>팀 회차 목록으로</Link>
       <LoadState resource={request} />
@@ -107,9 +130,29 @@ function RequestPage({
                 ? "후보 선택 완료"
                 : "조율 중"}
           </p>
+          {r.status === "CONFIRMED" && (
+            <section className="card stack" style={{ padding: 20 }}>
+              <h2>확정 회차</h2>
+              {r.confirmedOccurrences?.length ? (
+                r.confirmedOccurrences.map((slot) => (
+                  <Link
+                    key={slot.id}
+                    to={`/teams/${teamId}/occurrences/${slot.id}`}
+                  >
+                    {slot.sequence}회 · {displaySlot(slot)} ·{" "}
+                    {slot.status === "CANCELLED" ? "취소됨" : "확정"}
+                  </Link>
+                ))
+              ) : (
+                <p>회차 시간은 팀 일정에서 확인해 주세요.</p>
+              )}
+            </section>
+          )}
+          <h2>조율 범위</h2>
           <p>
-            {r.conditions.dateFrom} ~ {r.conditions.dateTo} ·{" "}
-            {r.conditions.durationMinutes}분 ·{" "}
+            {displayDate(r.conditions.dateFrom)} ~{" "}
+            {displayDate(r.conditions.dateTo)} · {r.conditions.durationMinutes}
+            분 ·{" "}
             {r.conditions.attendanceMode === "ALL"
               ? "전원 참석"
               : "필수 멤버 참석"}
@@ -117,7 +160,7 @@ function RequestPage({
           {r.conditions.windows.map((w, i) => (
             <p key={i}>
               {["", "월", "화", "수", "목", "금", "토", "일"][w.weekday]}요일{" "}
-              {w.start} ~ {w.end}
+              {w.start.slice(0, 5)} ~ {w.end.slice(0, 5)}
             </p>
           ))}
           {r.status === "CONFIRMED" ? (
@@ -201,7 +244,7 @@ function RequestPage({
                           candidate.weekday
                         ]
                       }
-                      요일 {candidate.localStart}
+                      요일 {candidate.localStart.slice(0, 5)}
                     </h2>
                     <p>
                       회차별 최소 {candidate.score.minimumAvailableMembers}명
@@ -210,10 +253,7 @@ function RequestPage({
                     </p>
                     {candidate.occurrences.map((slot) => (
                       <details key={slot.startsAt}>
-                        <summary>
-                          {displayTime(slot.startsAt)} ~{" "}
-                          {displayTime(slot.endsAt)}
-                        </summary>
+                        <summary>{displaySlot(slot)}</summary>
                         {slot.members.map((m) => (
                           <p key={m.membershipId}>
                             {members.data?.find(
@@ -234,6 +274,7 @@ function RequestPage({
                         }
                         onClick={() =>
                           void action.run(async () => {
+                            setSelectionChanged(false);
                             await api(
                               `${base}/selection`,
                               { candidateId: candidate.id },
@@ -252,22 +293,45 @@ function RequestPage({
                 ))}
               </div>
               {!owner && <p>팀 관리자가 최종 회차를 확정할 수 있습니다.</p>}
-              {r.selectedCandidateId && (
-                <p>
-                  후보가 선택되었습니다. 관리자가 최신 조건을 확인하고 확정할 수
-                  있습니다.
+              {selectionChanged && (
+                <p role="alert">
+                  선택이 변경되었습니다. 최신 후보를 다시 확인해 주세요.
                 </p>
               )}
-              {owner && r.selectedCandidateId && (
+              {summary && (
+                <p role="status">
+                  <strong>선택한 후보 · {summary}</strong>
+                </p>
+              )}
+              {r.selectedCandidateId &&
+                !summary &&
+                !request.loading &&
+                !action.busy && (
+                  <p>
+                    선택 시간을 확인할 수 없습니다. 조율 최신 정보를 다시 불러와
+                    주세요.
+                  </p>
+                )}
+              {owner && summary && (
                 <Button
                   disabled={action.busy || request.loading}
                   onClick={async () => {
                     if (
                       await action.confirm(
-                        "선택한 후보의 전체 회차를 확정할까요? 서버가 최신 일정과 멤버를 다시 검사합니다.",
+                        `${summary} (한국 시간) · 선택한 후보의 전체 회차를 확정할까요? 서버가 최신 일정과 멤버를 다시 검사합니다.`,
                       )
                     )
                       void action.run(async () => {
+                        const latest = await api<SchedulingDetail>(base);
+                        if (
+                          latest.version !== r.version ||
+                          latest.selectedCandidateId !== r.selectedCandidateId
+                        ) {
+                          setSelectionChanged(true);
+                          setCandidates(null);
+                          await request.reload();
+                          return;
+                        }
                         await api(`${base}/confirm`, {});
                         setCandidates(null);
                         await request.reload();
@@ -363,6 +427,10 @@ function ConditionsForm({
           onChange={(e) => change({ dateTo: e.target.value })}
         />
       </Field>
+      <p className="muted">
+        {displayDate(conditions.dateFrom)} ~ {displayDate(conditions.dateTo)} ·
+        한국 시간
+      </p>
       <Field label="연습 길이 (분)">
         <input
           className="input"
@@ -416,6 +484,9 @@ function ConditionsForm({
               />
             </Field>
           ))}
+          <p className="muted">
+            {window.start.slice(0, 5)} ~ {window.end.slice(0, 5)} · 한국 시간
+          </p>
           {conditions.windows.length > 1 && (
             <Button
               type="button"
@@ -484,8 +555,8 @@ function ConditionsForm({
         (w) =>
           w.end <= w.start ||
           Number(w.end.slice(0, 2)) * 60 +
-            Number(w.end.slice(3)) -
-            (Number(w.start.slice(0, 2)) * 60 + Number(w.start.slice(3))) <
+            Number(w.end.slice(3, 5)) -
+            (Number(w.start.slice(0, 2)) * 60 + Number(w.start.slice(3, 5))) <
             conditions.durationMinutes,
       ) && (
         <p className="error-notice" role="alert">

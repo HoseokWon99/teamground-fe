@@ -1,3 +1,4 @@
+import { displayDate, displayTime } from "./scheduleDisplay";
 import { useState } from "react";
 import {
   addMonths,
@@ -162,8 +163,8 @@ export function CalendarView({
                 <strong>{e.title}</strong>
                 <span>
                   {e.allDay
-                    ? `${e.startDate} ~ ${dateAfter(-1, e.endDateExclusive!)} · 종일`
-                    : `${localTime(e.startsAt).replace("T", " ")} ~ ${localTime(e.endsAt).replace("T", " ")}`}
+                    ? `${displayDate(e.startDate!)} ~ ${displayDate(dateAfter(-1, e.endDateExclusive!))} · 종일`
+                    : `${displayTime(e.startsAt)} ~ ${displayTime(e.endsAt)}`}
                 </span>
                 {e.detail && <span>{e.detail}</span>}
               </button>

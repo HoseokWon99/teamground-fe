@@ -1,3 +1,9 @@
+import { Link, useOutletContext, useSearchParams } from "react-router-dom";
+import {
+  confirmationStatus,
+  displayDate,
+  displayLocal,
+} from "./scheduleDisplay";
 import { CalendarView, useCalendarMonth } from "./CalendarView";
 import { Modal } from "@/components/ui/modal";
 import { GoogleCalendar } from "./GoogleCalendar";
@@ -5,7 +11,7 @@ import { useUnsavedActions } from "@/app/unsaved-changes";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ErrorNotice, PageHeader } from "@/components/common";
-import { api } from "@/features/server-auth/api";
+import { api, type Teamspace } from "@/features/server-auth/api";
 import { useSession } from "@/features/server-auth/session";
 import {
   Field,
@@ -21,6 +27,11 @@ import {
 } from "./shared";
 import type { PersonalEvent, Confirmation } from "./types";
 export function CalendarPage() {
+  const teams = useOutletContext<Teamspace[] | undefined>();
+  const [params] = useSearchParams();
+  const team =
+    teams?.find((t) => t.id === params.get("teamId")) ??
+    (teams?.length === 1 ? teams[0] : undefined);
   const { profile } = useSession();
   const { confirmDiscard } = useUnsavedActions();
   const [formSaving, setFormSaving] = useState(false);
@@ -48,7 +59,7 @@ export function CalendarPage() {
     <>
       <PageHeader
         title="내 개인 일정"
-        description="직접 입력한 바쁜 일정은 본인에게만 표시됩니다. 모든 시간은 Asia/Seoul입니다."
+        description="직접 입력한 바쁜 일정은 본인에게만 표시됩니다. 한국 시간(Asia/Seoul)"
         action={
           <Button
             onClick={async () => {
@@ -61,6 +72,7 @@ export function CalendarPage() {
         }
       />
       <section className="card stack" style={{ padding: 20 }}>
+        <h2>개인 일정 입력 확인</h2>
         <Field label="확인·동기화 시작일">
           <input
             className="input"
@@ -82,6 +94,14 @@ export function CalendarPage() {
             }}
           />
         </Field>
+        <p role="status">
+          {displayDate(from)} ~ {displayDate(to)} ·{" "}
+          {confirmations.loading
+            ? "확인 중"
+            : confirmations.error || !confirmations.data
+              ? "확인 상태 조회 실패"
+              : confirmationStatus(from, to, confirmations.data)}
+        </p>
         <ErrorNotice message={action.error} />
         <Button
           disabled={action.busy || from > to}
@@ -101,13 +121,31 @@ export function CalendarPage() {
           일정이 없더라도 입력 완료로 확인해야 참석 가능으로 판단할 수 있습니다.
         </p>
         <LoadState resource={confirmations} />
-        {confirmations.data?.map((c) => (
-          <p key={c.id}>
-            확인 완료: {c.dateFrom} ~ {c.dateTo}
-          </p>
-        ))}
+        {!confirmations.error &&
+          confirmations.data?.map((c) => (
+            <p key={c.id}>
+              확인 완료: {displayDate(c.dateFrom)} ~ {displayDate(c.dateTo)}
+            </p>
+          ))}
       </section>
       {notice && <p role="status">{notice}</p>}
+      <nav className="stack" aria-label="팀 캘린더 이동">
+        <p>
+          개인 캘린더에는 직접 입력한 바쁜 시간만 표시됩니다. 확정 회차는 팀
+          캘린더에서 확인하세요.
+        </p>
+        {teams?.length === 0 && (
+          <Link to="/teams">팀에 참여하거나 새 팀 만들기</Link>
+        )}
+        {teams && !team && teams.length > 1 && (
+          <p>일정을 확인할 팀을 선택하세요.</p>
+        )}
+        {(team ? [team] : teams)?.map((t) => (
+          <Link key={t.id} to={`/teams/${t.id}`}>
+            {t.name} 팀 캘린더로 이동
+          </Link>
+        ))}
+      </nav>
       <LoadState resource={events} />
       {
         <CalendarView
@@ -346,6 +384,12 @@ function EventForm({
           </Field>
         </>
       )}
+      <p className="muted">
+        {allDay
+          ? `${displayDate(startDate)} ~ ${displayDate(endDate)} (종료일 제외)`
+          : `${displayLocal(start)} ~ ${displayLocal(end)}`}{" "}
+        · 한국 시간
+      </p>
       {(allDay ? endDate <= startDate : end <= start) && (
         <p role="alert" className="error-notice">
           종료는 시작보다 늦어야 합니다.

@@ -110,7 +110,7 @@ test("local backend: signup, personal availability, scheduling, occurrence and f
     .getByRole("button", { name: "이 기간 일정 입력 완료", exact: true })
     .click();
   await expect(
-    page.getByText(`확인 완료: ${from} ~ ${to}`, { exact: true }),
+    page.getByText(`확인 완료: ${from.replaceAll("-", ". ")}. ~ ${to.replaceAll("-", ". ")}.`, { exact: true }),
   ).toBeVisible();
   await page.goto(`/teams/${teamId}`);
   await expect(
@@ -141,6 +141,9 @@ test("local backend: signup, personal availability, scheduling, occurrence and f
     .getByRole("button", { name: "이 후보 선택", exact: true })
     .first()
     .click();
+  await expect(page.getByText("후보 선택 완료", { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByText(/선택한 후보 · 수요일 18:00 ~ 19:00 · 총/)).toBeVisible();
   await page
     .getByRole("button", { name: "전체 회차 확정", exact: true })
     .click();
@@ -149,6 +152,8 @@ test("local backend: signup, personal availability, scheduling, occurrence and f
     .getByRole("button", { name: "확인", exact: true })
     .click();
   await expect(page.getByRole("status")).toContainText("확정된 조율");
+  await page.reload();
+  await expect(page.getByRole("link", { name: /1회 · .*수요일 18:00 ~ 19:00 · 확정/ })).toBeVisible();
   await page
     .getByRole("link", { name: "팀 회차 목록으로", exact: true })
     .click();
