@@ -380,7 +380,7 @@ test("personal calendar honors all-day exclusive end across months and switches 
   ).toHaveCount(0);
   await calendar.getByRole("button", { name: "목록", exact: true }).click();
   await expect(
-    calendar.getByText("2026-11-30 ~ 2026-12-01 · 종일", { exact: true }),
+    calendar.getByText("2026. 11. 30. ~ 2026. 12. 01. · 종일", { exact: true }),
   ).toBeVisible();
   await calendar.getByRole("button", { name: "다음 달", exact: true }).click();
   await expect(

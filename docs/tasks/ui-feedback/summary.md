@@ -23,3 +23,9 @@ FE 서브에이전트 fe가 [승인 계획](../../plans/ui-feedback.md)의 서�
 ## 남은 범위
 
 메일 가입부터 영상 업로드까지의 통합 스위트는 임시 세션을 사용해 실행하지 않았다. 다른 팀 멤버 계정으로 같은 상세를 읽는 브라우저 검증은 별도로 수행하지 않았다. 상세 재조회와 확정 POST 사이의 동시 변경까지 차단하려면 서버의 원자적 선택 검증이 필요하다. 운영 환경은 변경하지 않았다. PR과 검토 SHA는 [루트 검토 기록](review.md)에 연결한다.
+
+## [PR #18](https://github.com/HoseokWon99/teamground-fe/pull/18) 브라우저 회귀 수정
+
+- 최초 보고 HEAD `1a1d5f95683c68e582b9237ddd225a3eea1f7bf4`의 [CI 로그](https://github.com/HoseokWon99/teamground-fe/actions/runs/50621531730)에서 Chromium, Firefox, WebKit 모두 종일 일정 목록의 이전 날짜 표기 기대값 한 건만 실패했다.
+- fe가 tests/e2e/ui-completion.spec.ts의 해당 기대값을 변경했다. 월 경계와 종료일 제외 검사는 유지했다.
+- `pnpm exec playwright test --workers=3 --grep "personal calendar honors"`로 세 브라우저에서 모두 통과했다. 전체 검사는 새 HEAD의 CI에서 확인한다.
