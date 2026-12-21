@@ -1,4 +1,4 @@
-import { displayLocal } from "./scheduleDisplay";
+import { SchedulePicker } from "./SchedulePicker";
 import { validateVideoFile } from "@/lib/video-file";
 import { Play } from "lucide-react";
 import { useRef, useState } from "react";
@@ -238,26 +238,10 @@ function MoveForm({
           });
         }}
       >
-        <Field label="회차 시작 시각">
-          <input
-            className="input"
-            required
-            type="datetime-local"
-            value={start}
-            onChange={(e) => setStart(e.target.value)}
-          />
-        </Field>
-        <Field label="회차 종료 시각">
-          <input
-            className="input"
-            required
-            type="datetime-local"
-            value={end}
-            min={start}
-            onChange={(e) => setEnd(e.target.value)}
-          />
-        </Field>
-        <p className="muted">{displayLocal(start)} ~ {displayLocal(end)} · 한국 시간</p>
+        <SchedulePicker label="회차 시작 시각" kind="datetime" value={start} onChange={setStart} />
+        <SchedulePicker label="회차 종료 시각" kind="datetime" value={end} onChange={setEnd}
+          error={end <= start ? "종료는 시작보다 늦어야 합니다." : undefined} />
+        <p className="muted">한국 시간</p>
         <label>
           <input
             type="checkbox"

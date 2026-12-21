@@ -1,9 +1,6 @@
+import { SchedulePicker } from "./SchedulePicker";
 import { Link, useOutletContext, useSearchParams } from "react-router-dom";
-import {
-  confirmationStatus,
-  displayDate,
-  displayLocal,
-} from "./scheduleDisplay";
+import { confirmationStatus, displayDate } from "./scheduleDisplay";
 import { CalendarView, useCalendarMonth } from "./CalendarView";
 import { Modal } from "@/components/ui/modal";
 import { GoogleCalendar } from "./GoogleCalendar";
@@ -73,29 +70,22 @@ export function CalendarPage() {
       />
       <section className="card stack" style={{ padding: 20 }}>
         <h2>개인 일정 입력 확인</h2>
-        <Field label="확인·동기화 시작일">
-          <input
-            className="input"
-            type="date"
-            value={from}
-            onChange={(e) => {
-              if (e.target.value) setFrom(e.target.value);
-            }}
-          />
-        </Field>
-        <Field label="확인·동기화 종료일 (포함)">
-          <input
-            className="input"
-            type="date"
-            min={from}
-            value={to}
-            onChange={(e) => {
-              if (e.target.value) setTo(e.target.value);
-            }}
-          />
-        </Field>
+        <SchedulePicker
+          label="확인·동기화 시작일"
+          kind="date"
+          value={from}
+          onChange={setFrom}
+        />
+        <SchedulePicker
+          label="확인·동기화 종료일 (포함)"
+          kind="date"
+          value={to}
+          onChange={setTo}
+          error={
+            from > to ? "종료일은 시작일과 같거나 이후여야 합니다." : undefined
+          }
+        />
         <p role="status">
-          {displayDate(from)} ~ {displayDate(to)} ·{" "}
           {confirmations.loading
             ? "확인 중"
             : confirmations.error || !confirmations.data
@@ -282,17 +272,19 @@ function EventForm({
   );
   const [dirty, setDirty] = useState(false);
   const clearDirty = useUnsaved(dirty, action.busy);
+  function markDirty() {
+    setDirty(true);
+    onDirty(true);
+  }
+  const invalid = allDay ? endDate <= startDate : end <= start;
   return (
     <form
       className="card stack"
       style={{ padding: 20 }}
-      onChange={() => {
-        setDirty(true);
-        onDirty(true);
-      }}
+      onChange={markDirty}
       onSubmit={(e) => {
         e.preventDefault();
-        if (parentBusy) return;
+        if (parentBusy || invalid) return;
         void action.run(async () => {
           await api(
             event ? `/me/personal-events/${event.id}` : "/me/personal-events",
@@ -339,70 +331,29 @@ function EventForm({
         />{" "}
         종일 일정
       </label>
-      {allDay ? (
-        <>
-          <Field label="시작일">
-            <input
-              className="input"
-              type="date"
-              required
-              value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
-            />
-          </Field>
-          <Field label="종료일 (이 날짜는 포함하지 않음)">
-            <input
-              className="input"
-              type="date"
-              required
-              value={endDate}
-              min={startDate}
-              onChange={(e) => setEndDate(e.target.value)}
-            />
-          </Field>
-        </>
-      ) : (
-        <>
-          <Field label="시작 시각">
-            <input
-              className="input"
-              type="datetime-local"
-              required
-              value={start}
-              onChange={(e) => setStart(e.target.value)}
-            />
-          </Field>
-          <Field label="종료 시각">
-            <input
-              className="input"
-              type="datetime-local"
-              required
-              min={start}
-              value={end}
-              onChange={(e) => setEnd(e.target.value)}
-            />
-          </Field>
-        </>
-      )}
-      <p className="muted">
-        {allDay
-          ? `${displayDate(startDate)} ~ ${displayDate(endDate)} (종료일 제외)`
-          : `${displayLocal(start)} ~ ${displayLocal(end)}`}{" "}
-        · 한국 시간
-      </p>
-      {(allDay ? endDate <= startDate : end <= start) && (
-        <p role="alert" className="error-notice">
-          종료는 시작보다 늦어야 합니다.
-        </p>
-      )}
-      <Button
-        type="submit"
-        disabled={
-          parentBusy ||
-          action.busy ||
-          (allDay ? endDate <= startDate : end <= start)
-        }
-      >
+      <SchedulePicker
+        label={allDay ? "시작일" : "시작 시각"}
+        kind={allDay ? "date" : "datetime"}
+        value={allDay ? startDate : start}
+        onChange={(value) => {
+          markDirty();
+          if (allDay) setStartDate(value);
+          else setStart(value);
+        }}
+      />
+      <SchedulePicker
+        label={allDay ? "종료일 (이 날짜는 포함하지 않음)" : "종료 시각"}
+        kind={allDay ? "date" : "datetime"}
+        value={allDay ? endDate : end}
+        onChange={(value) => {
+          markDirty();
+          if (allDay) setEndDate(value);
+          else setEnd(value);
+        }}
+        error={invalid ? "종료는 시작보다 늦어야 합니다." : undefined}
+      />
+      <p className="muted">한국 시간</p>
+      <Button type="submit" disabled={parentBusy || action.busy || invalid}>
         개인 일정 저장
       </Button>
       {(event || dirty) && (

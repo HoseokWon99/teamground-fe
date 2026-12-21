@@ -276,6 +276,10 @@ small {
   z-index: 50;
   backdrop-filter: blur(3px);
 }
+/* Nested Radix portals follow their parent in DOM order. */
+.modal-content ~ .modal-overlay {
+  z-index: 51;
+}
 .modal-content {
   position: fixed;
   top: 50%;
