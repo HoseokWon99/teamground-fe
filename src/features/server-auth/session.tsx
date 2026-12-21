@@ -1,5 +1,7 @@
+import { finishGoogleLogin, watchSessionChange } from "./session-lock";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, ApiError, explainError, type Profile } from "./api";
+finishGoogleLogin();
 const Context = createContext<{
   profile: Profile | null; loading: boolean; error: string;
   refresh: () => Promise<void>; setProfile: (profile: Profile | null) => void;
@@ -26,6 +28,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     } finally { if (request === generation.current) setLoading(false); }
   }, []);
   useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => watchSessionChange(() => setProfile(null)), [setProfile]);
   return <Context.Provider value={{ profile, loading, error, refresh, setProfile }}>{children}</Context.Provider>;
 }
 export function useSession() {

@@ -191,6 +191,7 @@ export function ServerLayout() {
                     setProfile(null);
                   }, "/login");
                 } catch (e) {
+                  if (e instanceof ApiError && e.code === "LOGOUT_UNAVAILABLE") setProfile(null);
                   setError(explainError(e));
                 } finally {
                   setBusy(false);

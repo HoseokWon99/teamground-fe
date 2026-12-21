@@ -69,7 +69,7 @@ export function InvitationPage({ token }: { token: string }) {
         throw e;
       }
     } catch (e) {
-      if (e instanceof ApiError && e.status === 401) setProfile(null);
+      if (e instanceof ApiError && (e.status === 401 || e.code === "LOGOUT_UNAVAILABLE")) setProfile(null);
       if (
         e instanceof ApiError &&
         ["INVITATION_NOT_FOUND", "INVITATION_NOT_PENDING"].includes(e.code)
