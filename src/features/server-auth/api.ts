@@ -1,3 +1,5 @@
+import { advanceRevision, exclusive, revision, sameSession } from "./session-lock";
+
 export interface Profile {
   id: string;
   displayName: string;
@@ -23,6 +25,7 @@ export class ApiError extends Error {
   }
 }
 const messages: Record<string, string> = {
+  TEMPORARY_FAILURE: "일시적인 서버 장애입니다. 잠시 후 다시 시도해 주세요.",
   INVITATION_EMAIL_MISMATCH:
     "초대받은 이메일과 현재 계정이 다릅니다. 초대받은 계정으로 다시 로그인해 주세요.",
   INVITATION_NOT_FOUND:
@@ -93,14 +96,80 @@ export async function api<T>(
   } = {},
 ): Promise<T> {
   const method = options.method ?? (body === undefined ? "GET" : "POST");
+  const send = (before?: string) => sendJson<T>(path, method, body, options.version, before);
+  const changeSession = (before?: string) => exclusive(async () => {
+    const result = await send(before);
+    advanceRevision(true);
+    return result;
+  });
+  if (path === "/me" && method === "DELETE") return protectedRequest(changeSession);
+  if (["/auth/email/login", "/auth/logout", "/auth/password/reset"].includes(path))
+    return changeSession();
+  if (path.startsWith("/auth/")) return send();
+  return protectedRequest(send);
+}
+
+let pending: { before: string; promise: Promise<void> } | undefined;
+
+function refresh(before: string, expired: ApiError) {
+  if (pending?.before === before) return pending.promise;
+  const promise = exclusive(async () => {
+    if (!sameSession(before)) throw expired;
+    if (revision() !== before) return; // Another request already rotated cookies.
+    try {
+      await sendJson("/auth/refresh", "POST");
+      advanceRevision(false);
+    } catch (error) {
+      // Older deployments may not have a refresh handler yet.
+      if (error instanceof ApiError && [401, 404, 405].includes(error.status)) {
+        advanceRevision(true);
+        throw expired;
+      }
+      throw error;
+    }
+  }).finally(() => {
+    if (pending?.promise === promise) pending = undefined;
+  });
+  pending = { before, promise };
+  return promise;
+}
+
+async function protectedRequest<T>(send: (before: string) => Promise<T>, signal?: AbortSignal) {
+  const before = revision();
+  try {
+    return await send(before);
+  } catch (error) {
+    if (!(error instanceof ApiError && error.status === 401 && error.code === "AUTH_REQUIRED"))
+      throw error;
+    if (signal?.aborted) throw new ApiError(0, "UPLOAD_INTERRUPTED");
+    await refresh(before, error);
+    if (!sameSession(before)) throw error;
+    if (signal?.aborted) throw new ApiError(0, "UPLOAD_INTERRUPTED");
+    return send(before);
+  }
+}
+
+async function csrfToken() {
+  const csrf = await api<{ token: string }>("/auth/csrf");
+  if (!csrf?.token) throw new ApiError(502, "INVALID_RESPONSE");
+  return csrf;
+}
+
+function checkSession(before?: string) {
+  if (before !== undefined && !sameSession(before)) throw new ApiError(401, "AUTH_REQUIRED");
+}
+
+async function sendJson<T>(
+  path: string, method: string, body?: unknown, version?: number, before?: string,
+): Promise<T> {
   const headers: Record<string, string> = { Accept: "application/json" };
   if (method !== "GET") {
-    const csrf = await api<{ token: string }>("/auth/csrf");
+    const csrf = await csrfToken();
     headers["X-CSRF-TOKEN"] = csrf.token;
     headers["Content-Type"] = "application/json";
   }
-  if (options.version !== undefined)
-    headers["If-Match"] = `"${options.version}"`;
+  if (version !== undefined) headers["If-Match"] = `"${version}"`;
+  checkSession(before);
   const response = await fetch(apiUrl(path), {
     method,
     credentials: "include",
@@ -108,7 +177,12 @@ export async function api<T>(
     headers,
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
+  if (path === "/auth/logout" && response.status === 503) {
+    advanceRevision(true);
+    throw new ApiError(503, "LOGOUT_UNAVAILABLE");
+  }
   if (response.status === 204) return undefined as T;
+  if (path === "/auth/refresh" && response.ok) throw new ApiError(502, "INVALID_RESPONSE");
   const payload = await response.json().catch(() => null);
   if (!response.ok)
     throw new ApiError(
@@ -184,8 +258,20 @@ export async function uploadVideo<T>(
   version?: number,
   signal?: AbortSignal,
 ): Promise<T> {
-  const csrf = await api<{ token: string }>("/auth/csrf");
+  return protectedRequest((before) => sendUpload<T>(before, path, value, onProgress, version, signal), signal);
+}
+
+async function sendUpload<T>(
+  before: string,
+  path: string,
+  value: { title: string; file: File },
+  onProgress: (percent: number) => void,
+  version?: number,
+  signal?: AbortSignal,
+): Promise<T> {
+  const csrf = await csrfToken();
   if (signal?.aborted) throw new ApiError(0, "UPLOAD_INTERRUPTED");
+  checkSession(before);
   const body = new FormData();
   body.append("title", value.title);
   const contentType = value.file.type || (/\.mp4$/i.test(value.file.name) ? "video/mp4" : "video/webm");

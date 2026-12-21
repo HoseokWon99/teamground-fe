@@ -84,9 +84,15 @@ function ConnectionForm({
       <ErrorNotice message={action.error} />
       <p>{connection.status === "CONNECTED" ? "연결됨" : "연결되지 않음"}</p>
       {connection.status !== "CONNECTED" ? (
-        <a href={apiUrl("/me/calendar-connection/google/start")}>
+        <Button
+          disabled={action.busy}
+          onClick={() => void action.run(async () => {
+            await api("/me");
+            window.location.assign(apiUrl("/me/calendar-connection/google/start"));
+          })}
+        >
           Google 캘린더 읽기 전용 연결
-        </a>
+        </Button>
       ) : (
         <>
           <fieldset className="stack">

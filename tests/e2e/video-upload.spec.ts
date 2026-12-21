@@ -2,6 +2,7 @@ import { test, expect } from "@playwright/test";
 
 test("server upload preserves file on failure, guards duplicates and sends multipart with CSRF", async ({ page }) => {
   let uploads = 0;
+  let rotations = 0;
   let release: (() => void) | undefined;
   const profile = { id: "user", displayName: "회원", verifiedEmail: "user@example.com", authMethod: "EMAIL", timezone: "Asia/Seoul", version: 0 };
   await page.route("**/api/v1/**", async (route) => {
@@ -9,6 +10,10 @@ test("server upload preserves file on failure, guards duplicates and sends multi
     const path = new URL(request.url()).pathname;
     if (path.endsWith("/me")) return route.fulfill({ json: { data: profile } });
     if (path.endsWith("/auth/csrf")) return route.fulfill({ json: { data: { token: "upload-csrf" } } });
+    if (path.endsWith("/auth/refresh")) {
+      rotations++;
+      return route.fulfill({ status: 204 });
+    }
     if (path.endsWith("/videos") && request.method() === "POST") {
       uploads++;
       expect(request.headers()["content-type"]).toContain("multipart/form-data; boundary=");
@@ -19,6 +24,7 @@ test("server upload preserves file on failure, guards duplicates and sends multi
       expect(body).not.toContain('name="sourceUrl"');
       if (uploads === 1) return route.fulfill({ status: 503, json: { error: { code: "VIDEO_STORAGE_UNAVAILABLE" } } });
       if (uploads === 2) return route.abort("connectionfailed");
+      if (uploads === 3) return route.fulfill({ status: 401, json: { error: { code: "AUTH_REQUIRED" } } });
       await new Promise<void>((resolve) => { release = resolve; });
       return route.fulfill({ status: 201, json: { data: { id: "v" } } });
     }
@@ -44,11 +50,12 @@ test("server upload preserves file on failure, guards duplicates and sends multi
   await page.getByRole("button", { name: "저장 결과 확인함 · 재시도 허용" }).click();
   await page.getByRole("button", { name: "영상 저장", exact: true }).click();
   await expect(page.getByRole("button", { name: "저장 중…", exact: true })).toBeDisabled();
-  await expect.poll(() => uploads).toBe(3);
+  await expect.poll(() => uploads).toBe(4);
+  expect(rotations).toBe(1);
   release!();
   await expect(page.getByLabel("영상 제목", { exact: true })).toHaveValue("");
   expect(await file.evaluate((el: HTMLInputElement) => el.files?.length)).toBe(0);
-  expect(uploads).toBe(3);
+  expect(uploads).toBe(4);
 });
 
 test("video editing uses JSON for title, multipart for replacement and locks feedback originals", async ({ page }) => {

@@ -1,3 +1,4 @@
+import { startGoogleLogin } from "./session-lock";
 import { LegalFooter } from "@/components/LegalFooter";
 import { useState, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -152,6 +153,7 @@ export function LoginPage() {
       </form>
       <Button asChild variant="outline">
         <a
+          onClick={startGoogleLogin}
           href={apiUrl(
             `/auth/google/start?returnTo=${encodeURIComponent(returnTo)}`,
           )}

@@ -160,3 +160,38 @@ test("Google callback errors survive the root redirect", async ({ page }) => {
     "Google 로그인을 완료하지 못했습니다",
   );
 });
+
+test("two tabs rotate expired cookies once and both restore the session", async ({ context, page }) => {
+  const second = await context.newPage();
+  const seen = new Set();
+  let release!: () => void;
+  const ready = new Promise<void>((resolve) => { release = resolve; });
+  let rotations = 0;
+  await context.route("**/api/v1/**", async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith("/me")) {
+      if (rotations) return route.fulfill({ json: { data: profile } });
+      seen.add(request.frame().page());
+      if (seen.size === 2) release();
+      await ready;
+      return route.fulfill({ status: 401, json: { error: { code: "AUTH_REQUIRED" } } });
+    }
+    if (path.endsWith("/csrf")) return route.fulfill({ json: { data: { token: "csrf" } } });
+    if (path.endsWith("/refresh")) {
+      rotations++;
+      expect(request.method()).toBe("POST");
+      expect(request.postData()).toBeNull();
+      expect(request.headers()["x-csrf-token"]).toBe("csrf");
+      return route.fulfill({ status: 204 });
+    }
+    if (path.endsWith("/logout")) return route.fulfill({ status: 204 });
+    return route.fulfill({ json: { data: [] } });
+  });
+  await Promise.all([page.goto("/teams"), second.goto("/teams")]);
+  for (const tab of [page, second])
+    await expect(tab.getByRole("link", { name: profile.displayName })).toBeVisible();
+  expect(rotations).toBe(1);
+  await page.getByRole("button", { name: "로그아웃" }).click();
+  await expect(second).toHaveURL(/\/login/);
+});
