@@ -595,3 +595,114 @@ test("mobile recommendation cards show per-occurrence availability without overf
     fullPage: true,
   });
 });
+
+for (const [locale, timezoneId, width] of [
+  ["en-US", "America/Los_Angeles", 390],
+  ["ko-KR", "Asia/Seoul", 1280],
+] as const) {
+  test.describe("한국 시간 선택 " + locale, () => {
+    test.use({ locale, timezoneId, viewport: { width, height: 844 } });
+    test("연말 이동, 윤일, 취소와 적용, 미저장 보호", async ({
+      page,
+    }, info) => {
+      await page.clock.setFixedTime(new Date("2027-12-30T16:00:00Z"));
+      await mockWorkspace(page);
+      await page.goto("/calendar");
+      const button = (name: string) =>
+        page.getByRole("button", { name, exact: true });
+      const open = button("일정 추가");
+      await open.click();
+      const start = button("시작 시각");
+      await expect(start).toHaveText("2027. 12. 31. 18:00");
+      await start.press("Enter");
+      const dialog = page.getByRole("dialog", { name: "시작 시각 선택" });
+      await expect(button("2027. 12. 31. 금요일")).toBeFocused();
+      await page.keyboard.press("ArrowRight");
+      await expect(button("2028. 01. 01. 토요일")).toBeFocused();
+      await page.keyboard.press("Enter");
+      await dialog.getByLabel("분", { exact: true }).selectOption("59");
+      await expect(dialog).toContainText("2028. 01. 01. 18:59");
+      await page.keyboard.press("Escape");
+      await expect(start).toBeFocused();
+      await expect(start).toHaveText("2027. 12. 31. 18:00");
+      await page.keyboard.press("Escape");
+      await expect(open).toBeVisible();
+      await open.click();
+      await start.click();
+      await dialog.getByRole("button", { name: "다음 달" }).click();
+      await dialog.getByRole("button", { name: "다음 달" }).click();
+      await button("2028. 02. 29. 화요일").click();
+      await dialog.getByLabel("시", { exact: true }).selectOption("00");
+      await dialog.getByLabel("분", { exact: true }).selectOption("07");
+      await expect(dialog).toContainText("2028. 02. 29. 00:07");
+      expect(
+        await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth),
+      ).toBe(true);
+      if (info.project.name === "chromium")
+        await page.screenshot({
+          path: "output/playwright/picker-" + width + ".png",
+        });
+      await button("적용").click();
+      await expect(start).toHaveText("2028. 02. 29. 00:07");
+      await expect(page.getByRole("alert")).toContainText("종료는 시작보다");
+      await expect(button("개인 일정 저장")).toBeDisabled();
+      await page.keyboard.press("Escape");
+      await expect(button("버리고 이동")).toBeVisible();
+    });
+  });
+}
+
+test("조율 시간대는 연습 길이를 분 단위로 검증한다", async ({ page }) => {
+  await mockWorkspace(page);
+  await page.goto("/teams/qa-team/scheduling");
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  const end = button("탐색 종료 시각");
+  const save = button("조율 조건 저장");
+  await end.click();
+  await page.getByLabel("시", { exact: true }).selectOption("19");
+  await page.getByLabel("분", { exact: true }).selectOption("59");
+  await button("적용").click();
+  await expect(end).toHaveText("19:59");
+  await expect(page.getByRole("alert")).toContainText("연습 길이 이상");
+  await expect(save).toBeDisabled();
+  await page.getByLabel("연습 길이 (분)").fill("119");
+  await expect(save).toBeEnabled();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("종일 일정은 다음 달의 종료일을 제외한 채로 전송한다", async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date("2026-12-30T16:00:00Z"));
+  await mockWorkspace(page);
+  await page.goto("/calendar");
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  await button("일정 추가").click();
+  await page.getByLabel("일정 제목").fill("종일");
+  await page.getByLabel("종일 일정").check();
+  const end = button("종료일 (이 날짜는 포함하지 않음)");
+  await expect(end).toHaveText("2027. 01. 01.");
+  await end.click();
+  await button("이전 달").click();
+  await button("오늘").click();
+  await button("적용").click();
+  await expect(button("개인 일정 저장")).toBeDisabled();
+  await end.click();
+  await button("다음 달").click();
+  await button("2027. 01. 02. 토요일").click();
+  await button("적용").click();
+  const post = page.waitForRequest(
+    (req) =>
+      req.url().endsWith("/me/personal-events") && req.method() === "POST",
+  );
+  await button("개인 일정 저장").click();
+  expect((await post).postDataJSON()).toEqual({
+    title: "종일",
+    description: "",
+    allDay: true,
+    startDate: "2026-12-31",
+    endDateExclusive: "2027-01-02",
+  });
+});

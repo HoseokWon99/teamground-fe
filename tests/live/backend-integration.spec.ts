@@ -64,12 +64,39 @@ async function signupAndLogin(
   ).toBeVisible();
 }
 
-test("local backend: signup, personal availability, scheduling, occurrence and feedback persist", async ({
-  page,
-  request,
-}) => {
-  const stamp = Date.now();
-  await signupAndLogin(page, request, `integration-${stamp}@example.test`);
+const koreanDate = (date: string) => date.replaceAll("-", ". ") + ".";
+async function pick(page: Page, label: string, value: string) {
+  const trigger = page.getByRole("button", { name: label, exact: true });
+  const current = (await trigger.innerText()).split(". ").map(Number);
+  await trigger.click();
+  const dialog = page.getByRole("dialog", {
+    name: label + " 선택",
+    exact: true,
+  });
+  const [date, time] = value.includes("-") ? value.split("T") : ["", value];
+  if (date) {
+    const [year, month] = date.split("-").map(Number);
+    const diff = (year - current[0]) * 12 + month - current[1];
+    for (let i = 0; i < Math.abs(diff); i++) {
+      await dialog
+        .getByRole("button", { name: diff > 0 ? "다음 달" : "이전 달" })
+        .click();
+    }
+    await dialog.getByRole("button", { name: koreanDate(date) }).click();
+  }
+  if (time) {
+    await dialog
+      .getByLabel("시", { exact: true })
+      .selectOption(time.slice(0, 2));
+    await dialog.getByLabel("분", { exact: true }).selectOption(time.slice(3));
+  }
+  await dialog.getByRole("button", { name: "적용" }).click();
+  await expect(trigger).toContainText(
+    [date && koreanDate(date), time].filter(Boolean).join(" "),
+  );
+}
+
+async function scheduleAndMove(page: Page, stamp: number) {
   await page
     .getByRole("link", { name: "팀 만들기", exact: true })
     .first()
@@ -94,12 +121,12 @@ test("local backend: signup, personal availability, scheduling, occurrence and f
   until.setDate(until.getDate() + 14);
   const to = until.toLocaleDateString("en-CA", { timeZone: "Asia/Seoul" });
   await page.goto("/calendar");
-  await page.getByLabel("확인·동기화 시작일", { exact: true }).fill(from);
-  await page.getByLabel("확인·동기화 종료일 (포함)", { exact: true }).fill(to);
+  await pick(page, "확인·동기화 시작일", from);
+  await pick(page, "확인·동기화 종료일 (포함)", to);
   await page.getByRole("button", { name: "일정 추가", exact: true }).click();
   await page.getByLabel("일정 제목", { exact: true }).fill("비공개 바쁜 일정");
-  await page.getByLabel("시작 시각", { exact: true }).fill(`${from}T10:00`);
-  await page.getByLabel("종료 시각", { exact: true }).fill(`${from}T11:00`);
+  await pick(page, "시작 시각", `${from}T10:00`);
+  await pick(page, "종료 시각", `${from}T11:00`);
   await page
     .getByRole("button", { name: "개인 일정 저장", exact: true })
     .click();
@@ -110,8 +137,22 @@ test("local backend: signup, personal availability, scheduling, occurrence and f
     .getByRole("button", { name: "이 기간 일정 입력 완료", exact: true })
     .click();
   await expect(
-    page.getByText(`확인 완료: ${from.replaceAll("-", ". ")}. ~ ${to.replaceAll("-", ". ")}.`, { exact: true }),
+    page.getByText(
+      `확인 완료: ${from.replaceAll("-", ". ")}. ~ ${to.replaceAll("-", ". ")}.`,
+      { exact: true },
+    ),
   ).toBeVisible();
+  await page
+    .getByRole("button", { name: /비공개 바쁜 일정/ })
+    .first()
+    .click();
+  await expect(
+    page.getByRole("button", { name: "시작 시각", exact: true }),
+  ).toHaveText(koreanDate(from) + " 10:00");
+  await expect(
+    page.getByRole("button", { name: "종료 시각", exact: true }),
+  ).toHaveText(koreanDate(from) + " 11:00");
+  await page.keyboard.press("Escape");
   await page.goto(`/teams/${teamId}`);
   await expect(
     page.getByRole("heading", { name: `연동 팀 ${stamp}`, exact: true }),
@@ -126,11 +167,11 @@ test("local backend: signup, personal availability, scheduling, occurrence and f
   await page
     .getByLabel("조율 제목", { exact: true })
     .fill("실제 API 정기 연습");
-  await page.getByLabel("기간 시작일", { exact: true }).fill(from);
-  await page.getByLabel("기간 종료일 (포함)", { exact: true }).fill(to);
+  await pick(page, "기간 시작일", from);
+  await pick(page, "기간 종료일 (포함)", to);
   await page.getByLabel("연습 길이 (분)", { exact: true }).fill("60");
-  await page.getByLabel("탐색 시작 시각", { exact: true }).fill("18:00");
-  await page.getByLabel("탐색 종료 시각", { exact: true }).fill("19:00");
+  await pick(page, "탐색 시작 시각", "18:00");
+  await pick(page, "탐색 종료 시각", "19:00");
   await page
     .getByRole("button", { name: "조율 조건 저장", exact: true })
     .click();
@@ -143,7 +184,9 @@ test("local backend: signup, personal availability, scheduling, occurrence and f
     .click();
   await expect(page.getByText("후보 선택 완료", { exact: true })).toBeVisible();
   await page.reload();
-  await expect(page.getByText(/선택한 후보 · 수요일 18:00 ~ 19:00 · 총/)).toBeVisible();
+  await expect(
+    page.getByText(/선택한 후보 · 수요일 18:00 ~ 19:00 · 총/),
+  ).toBeVisible();
   await page
     .getByRole("button", { name: "전체 회차 확정", exact: true })
     .click();
@@ -153,7 +196,9 @@ test("local backend: signup, personal availability, scheduling, occurrence and f
     .click();
   await expect(page.getByRole("status")).toContainText("확정된 조율");
   await page.reload();
-  await expect(page.getByRole("link", { name: /1회 · .*수요일 18:00 ~ 19:00 · 확정/ })).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: /1회 · .*수요일 18:00 ~ 19:00 · 확정/ }),
+  ).toBeVisible();
   await page
     .getByRole("link", { name: "팀 회차 목록으로", exact: true })
     .click();
@@ -179,15 +224,8 @@ test("local backend: signup, personal availability, scheduling, occurrence and f
     );
   }
   await firstOccurrence.click();
-  const oldStart = await page
-    .getByLabel("회차 시작 시각", { exact: true })
-    .inputValue();
-  await page
-    .getByLabel("회차 종료 시각", { exact: true })
-    .fill(`${oldStart.slice(0, 10)}T20:00`);
-  await page
-    .getByLabel("회차 시작 시각", { exact: true })
-    .fill(`${oldStart.slice(0, 10)}T19:00`);
+  await pick(page, "회차 종료 시각", "20:00");
+  await pick(page, "회차 시작 시각", "19:07");
   const moved = page.waitForResponse(
     (response) =>
       response.url().includes("/occurrences/") &&
@@ -200,6 +238,41 @@ test("local backend: signup, personal availability, scheduling, occurrence and f
   await expect(
     page.getByRole("button", { name: "회차 시간 변경", exact: true }),
   ).toBeEnabled();
+  await page.reload();
+  await expect(
+    page.getByRole("button", { name: "회차 시작 시각", exact: true }),
+  ).toContainText("19:07");
+  await expect(
+    page.getByRole("button", { name: "회차 종료 시각", exact: true }),
+  ).toContainText("20:00");
+  return { from, to };
+}
+
+test.describe("local picker", () => {
+  test.use({ timezoneId: "America/Los_Angeles", locale: "en-US" });
+  test("Korean dates persist across reload", async ({ page }) => {
+    const { LOCAL_TEST_EMAIL, LOCAL_TEST_PASSWORD } = process.env;
+    test.skip(
+      !LOCAL_TEST_EMAIL || !LOCAL_TEST_PASSWORD,
+      "Requires an isolated local account",
+    );
+    await page.goto("/login");
+    await page.getByLabel("이메일", { exact: true }).fill(LOCAL_TEST_EMAIL!);
+    await page
+      .getByLabel("비밀번호", { exact: true })
+      .fill(LOCAL_TEST_PASSWORD!);
+    await page.getByRole("button", { name: "이메일로 로그인" }).click();
+    await scheduleAndMove(page, Date.now());
+  });
+});
+
+test("local backend: signup, personal availability, scheduling, occurrence and feedback persist", async ({
+  page,
+  request,
+}) => {
+  const stamp = Date.now();
+  await signupAndLogin(page, request, `integration-${stamp}@example.test`);
+  const { from, to } = await scheduleAndMove(page, stamp);
   await page.getByLabel("영상 제목", { exact: true }).fill("회차 영상 A");
   await page
     .getByLabel("영상 HTTPS 주소", { exact: true })

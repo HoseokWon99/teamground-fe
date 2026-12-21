@@ -1,3 +1,4 @@
+import { SchedulePicker } from "./SchedulePicker";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
@@ -348,6 +349,14 @@ function RequestPage({
     </>
   );
 }
+function minutes(time: string) {
+  return Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+}
+function windowError(window: Conditions["windows"][number], duration: number) {
+  const length = minutes(window.end) - minutes(window.start);
+  if (length <= 0) return "종료는 시작보다 늦어야 합니다.";
+  if (length < duration) return "탐색 시간대는 연습 길이 이상이어야 합니다.";
+}
 function ConditionsForm({
   initial,
   members,
@@ -370,6 +379,9 @@ function ConditionsForm({
       attendanceMode: "ALL",
       requiredMemberIds: [],
     },
+  );
+  const errors = conditions.windows.map((window) =>
+    windowError(window, conditions.durationMinutes),
   );
   const change = (patch: Partial<Conditions>) => {
     setDirty(true);
@@ -408,29 +420,24 @@ function ConditionsForm({
           onChange={(e) => change({ title: e.target.value })}
         />
       </Field>
-      <Field label="기간 시작일">
-        <input
-          className="input"
-          required
-          type="date"
-          value={conditions.dateFrom}
-          onChange={(e) => change({ dateFrom: e.target.value })}
-        />
-      </Field>
-      <Field label="기간 종료일 (포함)">
-        <input
-          className="input"
-          required
-          type="date"
-          min={conditions.dateFrom}
-          value={conditions.dateTo}
-          onChange={(e) => change({ dateTo: e.target.value })}
-        />
-      </Field>
-      <p className="muted">
-        {displayDate(conditions.dateFrom)} ~ {displayDate(conditions.dateTo)} ·
-        한국 시간
-      </p>
+      <SchedulePicker
+        label="기간 시작일"
+        kind="date"
+        value={conditions.dateFrom}
+        onChange={(dateFrom) => change({ dateFrom })}
+      />
+      <SchedulePicker
+        label="기간 종료일 (포함)"
+        kind="date"
+        value={conditions.dateTo}
+        onChange={(dateTo) => change({ dateTo })}
+        error={
+          conditions.dateTo < conditions.dateFrom
+            ? "종료일은 시작일과 같거나 이후여야 합니다."
+            : undefined
+        }
+      />
+      <p className="muted">한국 시간</p>
       <Field label="연습 길이 (분)">
         <input
           className="input"
@@ -465,28 +472,21 @@ function ConditionsForm({
             </select>
           </Field>
           {(["start", "end"] as const).map((key) => (
-            <Field
+            <SchedulePicker
               key={key}
+              kind="time"
               label={key === "start" ? "탐색 시작 시각" : "탐색 종료 시각"}
-            >
-              <input
-                className="input"
-                type="time"
-                required
-                value={window[key]}
-                onChange={(e) =>
-                  change({
-                    windows: conditions.windows.map((w, i) =>
-                      i === index ? { ...w, [key]: e.target.value } : w,
-                    ),
-                  })
-                }
-              />
-            </Field>
+              value={window[key]}
+              error={key === "end" ? errors[index] : undefined}
+              onChange={(value) =>
+                change({
+                  windows: conditions.windows.map((w, i) =>
+                    i === index ? { ...w, [key]: value } : w,
+                  ),
+                })
+              }
+            />
           ))}
-          <p className="muted">
-            {window.start.slice(0, 5)} ~ {window.end.slice(0, 5)} · 한국 시간
-          </p>
           {conditions.windows.length > 1 && (
             <Button
               type="button"
@@ -551,23 +551,12 @@ function ConditionsForm({
           ))}
         </fieldset>
       )}
-      {conditions.windows.some(
-        (w) =>
-          w.end <= w.start ||
-          Number(w.end.slice(0, 2)) * 60 +
-            Number(w.end.slice(3, 5)) -
-            (Number(w.start.slice(0, 2)) * 60 + Number(w.start.slice(3, 5))) <
-            conditions.durationMinutes,
-      ) && (
-        <p className="error-notice" role="alert">
-          탐색 종료는 시작보다 늦고 연습 길이 이상이어야 합니다.
-        </p>
-      )}
       <Button
         type="submit"
         disabled={
           action.busy ||
           conditions.dateTo < conditions.dateFrom ||
+          errors.some(Boolean) ||
           (conditions.attendanceMode === "REQUIRED" &&
             !conditions.requiredMemberIds.length)
         }
