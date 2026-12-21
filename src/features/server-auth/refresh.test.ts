@@ -79,3 +79,31 @@ it("stops a replay when the account changes while waiting for CSRF", async () =>
   await expect(api("/teamspaces", {})).rejects.toMatchObject({ status: 401 });
   expect(fetch).toHaveBeenCalledTimes(5);
 });
+
+it("distinguishes a server logout with deleted cookies from a proxy outage", async () => {
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(csrf()).mockResolvedValueOnce(denied(503, "TEMPORARY_FAILURE"))
+    .mockResolvedValueOnce(csrf()).mockResolvedValueOnce(new Response(null, { status: 503 }));
+  vi.stubGlobal("fetch", fetch);
+  await expect(api("/auth/logout", {})).rejects.toMatchObject({ code: "LOGOUT_UNAVAILABLE" });
+  await expect(api("/auth/logout", {})).rejects.toMatchObject({ code: "SERVER_ERROR" });
+  expect(fetch).toHaveBeenCalledTimes(4);
+});
+
+it("finishes rotation before signup can request a competing CSRF cookie", async () => {
+  let release!: (response: Response) => void;
+  const fetch = vi.fn().mockResolvedValueOnce(denied())
+    .mockReturnValueOnce(new Promise<Response>((resolve) => { release = resolve; }))
+    .mockResolvedValueOnce(denied())
+    .mockResolvedValueOnce(csrf()).mockResolvedValueOnce(success());
+  vi.stubGlobal("fetch", fetch);
+  const restore = expect(api("/me")).rejects.toMatchObject({ status: 401 });
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+  const signup = api("/auth/email/signup", {});
+  release(csrf());
+  await Promise.all([restore, signup]);
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+    "/api/v1/me", "/api/v1/auth/csrf", "/api/v1/auth/refresh",
+    "/api/v1/auth/csrf", "/api/v1/auth/email/signup",
+  ]);
+});

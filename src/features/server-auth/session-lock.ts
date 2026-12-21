@@ -26,7 +26,17 @@ export function advanceRevision(newSession: boolean) {
 }
 
 export function exclusive<T>(work: () => Promise<T>): Promise<T> {
-  if (globalThis.navigator?.locks) return navigator.locks.request(key, work);
+  if (globalThis.navigator?.locks) {
+    return navigator.locks.request(key, async () => {
+      try {
+        return await work();
+      } finally {
+        // Firefox commits localStorage snapshots at the task boundary.
+        // Publish the revision before another tab acquires this lock.
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      }
+    });
+  }
   const result = queue.then(work);
   queue = result.then(() => {}, () => {});
   return result;

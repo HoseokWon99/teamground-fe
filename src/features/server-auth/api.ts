@@ -105,7 +105,7 @@ export async function api<T>(
   if (path === "/me" && method === "DELETE") return protectedRequest(changeSession);
   if (["/auth/email/login", "/auth/logout", "/auth/password/reset"].includes(path))
     return changeSession();
-  if (path.startsWith("/auth/")) return send();
+  if (path.startsWith("/auth/")) return method === "GET" ? send() : exclusive(() => send());
   return protectedRequest(send);
 }
 
@@ -177,13 +177,14 @@ async function sendJson<T>(
     headers,
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
-  if (path === "/auth/logout" && response.status === 503) {
-    advanceRevision(true);
-    throw new ApiError(503, "LOGOUT_UNAVAILABLE");
-  }
   if (response.status === 204) return undefined as T;
   if (path === "/auth/refresh" && response.ok) throw new ApiError(502, "INVALID_RESPONSE");
   const payload = await response.json().catch(() => null);
+  // Only a server-confirmed revocation failure guarantees cookie deletion.
+  if (path === "/auth/logout" && response.status === 503 && payload?.error?.code === "TEMPORARY_FAILURE") {
+    advanceRevision(true);
+    throw new ApiError(503, "LOGOUT_UNAVAILABLE");
+  }
   if (!response.ok)
     throw new ApiError(
       response.status,
